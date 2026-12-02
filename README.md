@@ -14,6 +14,10 @@ The Void setup also used the CachyOS EAC kernel (`7.3.5-2-cachyos-eac` at the ti
 
 Switching to the dedicated loader alone did not resolve EAC error 206 in the earlier test. Fortnite later opened, but the exact change that resolved the error was not recorded, so CA enrollment should not be treated as a guaranteed fix.
 
+## Void package template
+
+[`srcpkgs/epic-games/`](srcpkgs/epic-games/) contains a local `xbps-src` recipe that packages the Epic Games Launcher together with Proton-CachyOS and the Discord bridge source patch. It requires a separately built, patched Proton runtime; the repository does not ship either binary or a finished XBPS. See the [build instructions](srcpkgs/epic-games/README.md). The package does not install this EAC adapter or switch your active Proton runtime.
+
 ## What the two scripts do
 
 | File | Intended location | Purpose |

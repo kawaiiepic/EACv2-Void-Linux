@@ -1,0 +1,69 @@
+# Template file for 'epic-games'
+pkgname=epic-games
+version=0.126.0
+revision=3
+archs="x86_64"
+hostmakedepends="7zip"
+depends="fuse xdg-utils"
+short_desc="Epic Games Launcher with patched Proton-CachyOS"
+maintainer="Mia <59005594+kawaiiepic@users.noreply.github.com>"
+license="custom:Proprietary"
+homepage="https://store.epicgames.com/"
+repository=nonfree
+restricted=yes
+nostrip=yes
+
+# Pin the versioned CDN target rather than the moving installer endpoint.
+_build=gcd2ec5e
+_appimage=EpicGamesLauncher-x86_64.AppImage
+distfiles="https://content-download-egs.distro.on.epicgames.com/Builds/EGLv2/${version}%2B${_build}/Linux/${_appimage}"
+checksum=b6db2e6529fa8aeb506d1b3e16dee2ee27b28f197879d40c25cedb974e974a79
+skip_extraction="$_appimage"
+
+# The stock Proton release does not contain the fix. See README.md for staging.
+_proton_commit=26827b131c93a1ef9e29f27e0260f1051fccbff5
+_proton_patch=0001-honor-discord-bridge-for-non-steam-launches.patch
+_proton_archive=proton-cachyos-epic.tar.gz
+
+_install_patched_proton() {
+	local archive="$XBPS_SRCDISTDIR/$pkgname-$version/$_proton_archive"
+	local archive_hash patch_hash member pkgdir=usr/share/epic-games/proton-cachyos
+
+	[ -r "$archive" ] && [ -r "$archive.sha256" ] ||
+		msg_error "Build and stage $_proton_archive and $_proton_archive.sha256 as described in srcpkgs/$pkgname/README.md.\n"
+	read -r archive_hash < "$archive.sha256" || msg_error "Missing archive checksum.\n"
+	[[ "$archive_hash" =~ ^[0-9a-f]{64}$ ]] || msg_error "Expected one lowercase SHA-256 hash in $_proton_archive.sha256.\n"
+	printf '%s  %s\n' "$archive_hash" "$archive" | sha256sum -c - ||
+		msg_error "Patched Proton archive checksum mismatch.\n"
+
+	patch_hash=$(sha256sum "$FILESDIR/$_proton_patch")
+	patch_hash=${patch_hash%% *}
+	printf 'source_commit=%s\npatch_sha256=%s\n' "$_proton_commit" "$patch_hash" > expected-build-info
+	tar -xOzf "$archive" proton-cachyos-epic/EPIC-BUILD-INFO > actual-build-info ||
+		msg_error "Archive is missing EPIC-BUILD-INFO. Use the documented patched build.\n"
+	cmp -s expected-build-info actual-build-info || msg_error "Patch or source build metadata did not match.\n"
+	tar -tzf "$archive" > archive-files || msg_error "Could not read the Proton archive.\n"
+	for member in proton version files/lib/wine/x86_64-windows/steam.exe \
+	 files/lib/wine/x86_64-windows/umu.exe files/lib/wine/discord-rpc-bridge/bridge.exe; do
+		grep -Fxq "proton-cachyos-epic/$member" archive-files ||
+			msg_error "Proton archive is missing $member.\n"
+	done
+
+	# Keep the redistributable intact; do not modify any user's runtime or prefix.
+	vinstall "$archive" 644 "$pkgdir"
+	vinstall "$FILESDIR/$_proton_patch" 644 "$pkgdir"
+}
+
+do_install() {
+	local image="$XBPS_SRCDISTDIR/$pkgname-$version/$_appimage"
+
+	_install_patched_proton
+	vinstall "$image" 755 usr/lib/epic-games EpicGamesLauncher.AppImage
+	vmkdir usr/bin
+	ln -s ../lib/epic-games/EpicGamesLauncher.AppImage "$DESTDIR/usr/bin/epic-games"
+
+	7z x -so "$image" usr/share/icons/hicolor/256x256/apps/EpicGamesLauncher.png > epic-games.png
+	[ -s epic-games.png ] || msg_error "The AppImage is missing the launcher icon.\n"
+	vinstall epic-games.png 644 usr/share/icons/hicolor/256x256/apps
+	vinstall "$FILESDIR/epic-games.desktop" 644 usr/share/applications
+}

@@ -1,0 +1,30 @@
+Subject: [PATCH] Honor the Discord bridge opt-in for non-Steam launches
+
+SteamGameId gates Steam-specific initialization, but the Discord bridge
+only needs the current Wine prefix. When a launcher explicitly sets
+PROTON_DISCORD_BRIDGE, run bridge setup even without SteamGameId.
+Preserve the existing Steam behavior and leave all other Steam setup
+behind its original condition.
+
+--- a/steam_helper/steam.c
++++ b/steam_helper/steam.c
+@@ -1035,7 +1035,7 @@ int main(int argc, char *argv[])
+         if (game_process)
+             setup_vr_registry();
+ 
+-        if (game_process)
++        if (game_process || env_nonzero("PROTON_DISCORD_BRIDGE"))
+             setup_discord_bridge_service();
+ 
+         child = run_process(&should_await, game_process);
+--- a/umu_helper/umu.c
++++ b/umu_helper/umu.c
+@@ -619,7 +619,7 @@ int main(int argc, char *argv[])
+         if (game_process)
+             setup_vr_registry();
+ 
+-        if (game_process)
++        if (game_process || env_nonzero("PROTON_DISCORD_BRIDGE"))
+             setup_discord_bridge_service();
+ 
+         child = run_process(&should_await, game_process);

@@ -6,6 +6,9 @@ __pycache__/
 *.cer
 *.crt
 *.efi
+*.AppImage
+*.xbps
+proton-cachyos-epic.tar.gz*
 .env
 /bin/
 /lib/

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Epic Games Launcher
+Exec=epic-games %u
+Icon=epic-games
+Terminal=false
+Categories=Game;
+StartupWMClass=EpicGamesLauncher
+MimeType=x-scheme-handler/com.epicgames.launcher;
