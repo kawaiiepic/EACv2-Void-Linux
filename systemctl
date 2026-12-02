@@ -1,0 +1,45 @@
+#!/bin/sh
+# Local CLI for the runit-managed EAC listener, not a systemd implementation.
+set -eu
+export LC_ALL=C
+definition=/etc/sv/easyanticheat_eos
+listener=/var/service/easyanticheat_eos
+sv=/usr/bin/sv
+if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
+    printf '%s\n' 'systemd 249 (eac-runit compatibility probe; runit backend)'
+    exit 0
+fi
+if [ "$#" -ne 2 ] || [ "$2" != easyanticheat_eos.socket ]; then
+    echo 'Usage: systemctl {start|stop|restart|status|is-active|enable|is-enabled|disable} easyanticheat_eos.socket' >&2
+    exit 2
+fi
+case "$1" in
+    enable|disable|is-enabled)
+        # Never replace an administrator's existing supervisor entry.
+        linked=false
+        if [ -L "$listener" ] || [ -e "$listener" ]; then
+            if [ ! -L "$listener" ] || [ "$(/usr/bin/readlink -f "$listener")" != "$definition" ]; then
+                echo "Unexpected entry: $listener" >&2; exit 1
+            fi
+            linked=true
+        fi
+        case "$1" in
+            is-enabled) if "$linked"; then echo enabled; else echo disabled; exit 1; fi ;;
+            enable) [ -x "$definition/run" ] || { echo "Missing executable: $definition/run" >&2; exit 4; }
+                    "$linked" || /usr/bin/ln -sT "$definition" "$listener" ;;
+            disable) if "$linked"; then /usr/bin/unlink "$listener"; fi ;;
+        esac
+        exit 0 ;;
+    start|stop|restart|status|is-active) ;;
+    *) echo "Unsupported operation: $1" >&2; exit 2 ;;
+esac
+if [ ! -d "$listener" ]; then
+    echo "Not installed: $listener" >&2
+    exit 4
+fi
+case "$1" in
+    is-active)
+        state=$("$sv" status "$listener") || { echo unknown; exit 1; }
+        case "$state" in run:*) echo active ;; down:*) echo inactive; exit 3 ;; *) echo unknown; exit 1 ;; esac ;;
+    *) exec "$sv" "$1" "$listener" ;;
+esac

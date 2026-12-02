@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""Activate the genuine EAC daemon on demand; signal readiness only on its word."""
+import filecmp
+import os
+import select
+import signal
+import socket
+import struct
+import tempfile
+import time
+
+DAEMON = '/usr/local/bin/easyanticheat_eos'
+LIB = '/usr/local/libexec/eac-runit/lib'
+
+
+def activate(name, argv, runtime):
+    pid = None
+
+    def stop(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    with tempfile.TemporaryDirectory(dir=runtime) as private, \
+         socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener, \
+         socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+        address = private + '/notify'
+        notify.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+        notify.bind(address)
+        listener.bind('\0' + name)
+        listener.listen(64)
+        listener.setblocking(False)
+        select.select([listener], [], [])
+        try:
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                    os.dup2(listener.fileno(), 3, inheritable=True)
+                    os.set_inheritable(3, True)
+                    env = dict(PATH='/usr/bin:/usr/sbin', LD_LIBRARY_PATH=LIB,
+                               LISTEN_PID=str(os.getpid()), LISTEN_FDS='1',
+                               LISTEN_FDNAMES=name + '.socket', NOTIFY_SOCKET=address,
+                               EAC_MODE_SERVICE='1')
+                    os.execve(argv[0], argv, env)
+                finally:
+                    os._exit(126)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if select.select([notify], [], [], 0.1)[0]:
+                    msg, ancillary, _, _ = notify.recvmsg(8192, socket.CMSG_SPACE(12))
+                    if any(level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS
+                           and struct.unpack('3i', data)[0] == pid
+                           for level, kind, data in ancillary) and b'READY=1' in msg.splitlines():
+                        print('Main process reported READY=1', flush=True)
+                        _, status = os.waitpid(pid, 0)
+                        pid = None
+                        return os.waitstatus_to_exitcode(status)
+                done, status = os.waitpid(pid, os.WNOHANG)
+                if done:
+                    pid = None
+                    raise SystemExit(f'Daemon exited before READY=1 (status {os.waitstatus_to_exitcode(status)})')
+            raise SystemExit('Timed out waiting for READY=1')
+        finally:
+            if pid:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+
+
+if __name__ == '__main__':
+    if not os.access(DAEMON, os.X_OK) or filecmp.cmp(DAEMON, '/lib64/ld-linux-x86-64.so.2', shallow=False):
+        raise SystemExit('Missing genuine EAC daemon (installed path absent or contains the ELF loader)')
+    raise SystemExit(activate('easyanticheat_eos', [DAEMON], '/run'))

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.log
+*.so
+*.so.*
+*.cer
+*.crt
+*.efi
+.env
+/bin/
+/lib/
+/easyanticheat_eos
