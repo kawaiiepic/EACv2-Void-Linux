@@ -2,7 +2,17 @@
 
 An experimental, service-scoped `systemctl` adapter and runit service for the official Easy Anti-Cheat (EOS) Linux daemon on Void Linux. It translates a small set of service-management calls; it is not a systemd replacement or an anti-cheat bypass. It is not an official Epic or Void project.
 
-Fortnite was reported to open on the original Void setup. Playing a match has not been verified. The adapter does not change firmware trust, Secure Boot, or EAC's boot-key checks, and is not a fix for EAC error 206.
+Fortnite was reported to open on the original Void setup. Playing a match has not been verified. The runit adapter and the Secure Boot setup are separate: the adapter does not change firmware trust or satisfy EAC's boot-key checks.
+
+## CachyOS EAC boot setup
+
+The Void setup also used the CachyOS EAC kernel (`7.3.5-2-cachyos-eac` at the time) and tested a dedicated UEFI boot entry for the signed CachyOS EAC systemd-boot loader. Using systemd-boot does not mean running systemd as the init system; Void still used runit.
+
+- Follow the [CachyOS EAC setup guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/) for the signed kernel, loader, and official CachyOS EAC CA certificate. This repo does not install or redistribute them.
+- If following the guide's firmware enrollment step, **append** the official CachyOS EAC CA (`CachyOS-EAC-CA.cer`) to the UEFI Secure Boot authorized signature database (`db`). This adds a trusted signer. Keep Secure Boot enabled and retain the existing keys; do not clear or replace them. If firmware offers no explicit append option, stop and consult the motherboard documentation. If dual-booting with BitLocker, have its recovery key available before changing firmware trust.
+- Boot the dedicated CachyOS EAC entry. On the original machine it was `Boot0004`; the number varies by machine. After booting, check `efibootmgr` for `BootCurrent`, `uname -r` for the running kernel, and verify that Secure Boot is still enabled. If you enrolled the CA, confirm that `db` contains it alongside the original entries.
+
+Switching to the dedicated loader alone did not resolve EAC error 206 in the earlier test. Fortnite later opened, but the exact change that resolved the error was not recorded, so CA enrollment should not be treated as a guaranteed fix.
 
 ## What the two scripts do
 
