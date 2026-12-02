@@ -1,6 +1,6 @@
 # Easy Anti-Cheat on Void Linux (runit)
 
-`eac-runit` gives Epic’s Linux Easy Anti-Cheat (EOS) daemon the socket activation it expects, without replacing Void’s runit init system. This is an unofficial compatibility adapter, not an anti-cheat bypass. Fortnite opened on the test machine; playing a match was not verified.
+`eac-runit` gives Epic’s Linux Easy Anti-Cheat (EOS) daemon the socket activation it expects, without replacing Void’s runit init system. This unofficial adapter does not bypass anti-cheat or guarantee game compatibility.
 
 | Looking for… | Start here |
 | --- | --- |
@@ -11,7 +11,7 @@
 
 ## Set up the runit service
 
-The tested setup used **x86-64 glibc Void Linux**, runit (`/usr/bin/sv`), and Python 3.9 or later. Musl and other distributions are untested.
+Requirements: **x86-64 glibc Void Linux**, runit (`/usr/bin/sv`), and Python 3.9 or later.
 
 1. **Download Epic’s installer.** Get [`easyanticheat_eos_setup` for Linux x86-64](https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup). This is the **installer**, not the daemon. This repo does not include or patch either binary.
 2. **Review and place the two scripts.** Install them as root-owned executables. Keep their parent directories and any private library root-owned and not writable by unprivileged users. Don’t overwrite an existing service or run two supervisors for this socket.
@@ -41,26 +41,14 @@ The adapter accepts `start`, `stop`, `restart`, `status`, `is-active`, `enable`,
 
 ## CachyOS EAC and Secure Boot
 
-This is **separate from the runit service**. The adapter does not change firmware trust or satisfy EAC’s boot-key checks. The test machine ran Void with the `7.3.5-2-cachyos-eac` kernel and a dedicated UEFI entry for the signed CachyOS EAC systemd-boot loader. Using systemd-boot does not change Void’s init system.
+This is **separate from the runit service**. The adapter does not change firmware trust or satisfy EAC’s boot-key checks. Booting a signed CachyOS EAC kernel through systemd-boot does not change Void’s init system.
 
 1. Follow the [CachyOS EAC guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/) for the signed kernel, loader, and official CA. This repo does not install or distribute them.
 2. If following the guide’s enrollment step, **append** `CachyOS-EAC-CA.cer` to UEFI Secure Boot’s authorized signature database (`db`). Keep Secure Boot enabled and retain the existing keys. If firmware only offers to clear or replace keys, stop and consult the motherboard documentation. If you use BitLocker, have your recovery key handy before changing firmware trust.
 3. Boot the dedicated CachyOS EAC entry. After reboot, check `efibootmgr` for `BootCurrent`, `uname -r` for the running kernel, and verify that Secure Boot is still enabled. If you enrolled the CA, confirm it appears in `db` alongside the original entries.
 
-Switching loaders alone did not fix EAC error 206 in the earlier test. Fortnite later opened, but the exact change that resolved the error was not recorded. Don’t treat CA enrollment as a guaranteed fix.
+Switching loaders or enrolling the CA is not a guaranteed fix for EAC error 206.
 
 ## Void package template
 
 The [`epic-games` template](srcpkgs/epic-games/README.md) packages the launcher AppImage, a separately built Proton-CachyOS runtime, and the Discord bridge patch in one XBPS. It does not install the runit adapter or switch your active Proton runtime. The repo contains the recipe and patch, not the binaries or a finished package.
-
-## Local smoke checks
-
-From the repository root, run these without `sudo`. They check syntax and the adapter CLI without touching the live service:
-
-```sh
-sh -n systemctl
-python3 -c 'import ast; from pathlib import Path; ast.parse(Path("run").read_text())'
-./systemctl --version
-```
-
-Do not publish full installation logs or launcher traces: they can contain account or session tokens.
