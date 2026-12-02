@@ -1,51 +1,61 @@
-# eac-runit
+# Easy Anti-Cheat on Void Linux (runit)
 
-An experimental, service-scoped `systemctl` adapter and runit service for the official Easy Anti-Cheat (EOS) Linux daemon on Void Linux. It translates a small set of service-management calls; it is not a systemd replacement or an anti-cheat bypass. It is not an official Epic or Void project.
+`eac-runit` gives Epic’s Linux Easy Anti-Cheat (EOS) daemon the socket activation it expects, without replacing Void’s runit init system. This is an unofficial compatibility adapter, not an anti-cheat bypass. Fortnite opened on the test machine; playing a match was not verified.
 
-Fortnite was reported to open on the original Void setup. Playing a match has not been verified. The runit adapter and the Secure Boot setup are separate: the adapter does not change firmware trust or satisfy EAC's boot-key checks.
+| Looking for… | Start here |
+| --- | --- |
+| Epic’s EAC setup executable | [Download `easyanticheat_eos_setup` for Linux x86-64](https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup) |
+| The runit service and `systemctl` adapter | [Set up the runit service](#set-up-the-runit-service) |
+| The signed kernel, bootloader, and CA | [CachyOS EAC and Secure Boot](#cachyos-eac-and-secure-boot) |
+| Epic Games Launcher and patched Proton | [Void package template](#void-package-template) |
 
-## CachyOS EAC boot setup
+## Set up the runit service
 
-The Void setup also used the CachyOS EAC kernel (`7.3.5-2-cachyos-eac` at the time) and tested a dedicated UEFI boot entry for the signed CachyOS EAC systemd-boot loader. Using systemd-boot does not mean running systemd as the init system; Void still used runit.
+The tested setup used **x86-64 glibc Void Linux**, runit (`/usr/bin/sv`), and Python 3.9 or later. Musl and other distributions are untested.
 
-- Follow the [CachyOS EAC setup guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/) for the signed kernel, loader, and official CachyOS EAC CA certificate. This repo does not install or redistribute them.
-- If following the guide's firmware enrollment step, **append** the official CachyOS EAC CA (`CachyOS-EAC-CA.cer`) to the UEFI Secure Boot authorized signature database (`db`). This adds a trusted signer. Keep Secure Boot enabled and retain the existing keys; do not clear or replace them. If firmware offers no explicit append option, stop and consult the motherboard documentation. If dual-booting with BitLocker, have its recovery key available before changing firmware trust.
-- Boot the dedicated CachyOS EAC entry. On the original machine it was `Boot0004`; the number varies by machine. After booting, check `efibootmgr` for `BootCurrent`, `uname -r` for the running kernel, and verify that Secure Boot is still enabled. If you enrolled the CA, confirm that `db` contains it alongside the original entries.
+1. **Download Epic’s installer.** Get [`easyanticheat_eos_setup` for Linux x86-64](https://modules-cdn.eac-prod.on.epicgames.com/service/linux_x64/easyanticheat_eos_setup). This is the **installer**, not the daemon. This repo does not include or patch either binary.
+2. **Review and place the two scripts.** Install them as root-owned executables. Keep their parent directories and any private library root-owned and not writable by unprivileged users. Don’t overwrite an existing service or run two supervisors for this socket.
 
-Switching to the dedicated loader alone did not resolve EAC error 206 in the earlier test. Fortnite later opened, but the exact change that resolved the error was not recorded, so CA enrollment should not be treated as a guaranteed fix.
+   | Script | Install path | What it does |
+   | --- | --- | --- |
+   | [`run`](run) | `/etc/sv/easyanticheat_eos/run` | Listens on `@easyanticheat_eos` and starts the daemon on demand. |
+   | [`systemctl`](systemctl) | `/usr/local/libexec/eac-runit/bin/systemctl` | Translates commands for `easyanticheat_eos.socket` into runit operations. |
+
+   If the daemon cannot find `libsystemd.so.0`, it can load a trusted, ABI-compatible build from `/usr/local/libexec/eac-runit/lib`. No library is included here.
+3. **Install the daemon.** Follow the [official EAC Linux setup instructions](https://www.easy.ac/support/articles#linux-setup). The `run` script expects the installed daemon at `/usr/local/bin/easyanticheat_eos`. If the installer needs `systemctl` on `PATH`, add the adapter’s private `bin` directory for that invocation only.
+4. **Enable and check the listener.** Use the adapter’s full path for administration. Keep it off your global `PATH`.
+
+   ```sh
+   sudo /usr/local/libexec/eac-runit/bin/systemctl enable easyanticheat_eos.socket
+   /usr/local/libexec/eac-runit/bin/systemctl status easyanticheat_eos.socket
+   grep -F '@easyanticheat_eos' /proc/net/unix
+   ```
+
+   An active listener does not mean the daemon is already running or that EAC has accepted the game launch. To take the service down, `stop` it before `disable`; `disable` only removes the supervisor symlink.
+
+### How socket activation works
+
+The runit script listens on an abstract Unix `SOCK_SEQPACKET` socket. When a client connects, the script starts the daemon, passes the socket as fd 3 using `LISTEN_*`, and waits up to 10 seconds for `READY=1` from that daemon’s PID via `NOTIFY_SOCKET`.
+
+The adapter accepts `start`, `stop`, `restart`, `status`, `is-active`, `enable`, `is-enabled`, and `disable` for `easyanticheat_eos.socket` only. Its `--version` output is a compatibility response that identifies the runit backend; it does not detect or install systemd.
+
+## CachyOS EAC and Secure Boot
+
+This is **separate from the runit service**. The adapter does not change firmware trust or satisfy EAC’s boot-key checks. The test machine ran Void with the `7.3.5-2-cachyos-eac` kernel and a dedicated UEFI entry for the signed CachyOS EAC systemd-boot loader. Using systemd-boot does not change Void’s init system.
+
+1. Follow the [CachyOS EAC guide](https://wiki.cachyos.org/configuration/easy_anti_cheat/) for the signed kernel, loader, and official CA. This repo does not install or distribute them.
+2. If following the guide’s enrollment step, **append** `CachyOS-EAC-CA.cer` to UEFI Secure Boot’s authorized signature database (`db`). Keep Secure Boot enabled and retain the existing keys. If firmware only offers to clear or replace keys, stop and consult the motherboard documentation. If you use BitLocker, have your recovery key handy before changing firmware trust.
+3. Boot the dedicated CachyOS EAC entry. After reboot, check `efibootmgr` for `BootCurrent`, `uname -r` for the running kernel, and verify that Secure Boot is still enabled. If you enrolled the CA, confirm it appears in `db` alongside the original entries.
+
+Switching loaders alone did not fix EAC error 206 in the earlier test. Fortnite later opened, but the exact change that resolved the error was not recorded. Don’t treat CA enrollment as a guaranteed fix.
 
 ## Void package template
 
-[`srcpkgs/epic-games/`](srcpkgs/epic-games/) contains a local `xbps-src` recipe that packages the Epic Games Launcher together with Proton-CachyOS and the Discord bridge source patch. It requires a separately built, patched Proton runtime; the repository does not ship either binary or a finished XBPS. See the [build instructions](srcpkgs/epic-games/README.md). The package does not install this EAC adapter or switch your active Proton runtime.
-
-## What the two scripts do
-
-| File | Intended location | Purpose |
-| --- | --- | --- |
-| `systemctl` | `/usr/local/libexec/eac-runit/bin/systemctl` | Translates operations on `easyanticheat_eos.socket` to runit or manages that service's supervisor symlink. |
-| `run` | `/etc/sv/easyanticheat_eos/run` | Owns the Linux abstract Unix `SOCK_SEQPACKET` listener `@easyanticheat_eos`. On activity it starts the official daemon and passes the listener as fd 3 with the usual `LISTEN_*` environment variables. It waits up to 10 seconds for `READY=1` from the daemon's PID via `NOTIFY_SOCKET`. |
-
-The adapter only accepts `start`, `stop`, `restart`, `status`, `is-active`, `enable`, `is-enabled`, and `disable` for that one socket name. `--version` prints a compatibility response identifying the runit backend; it does not detect or install systemd. `enable` links the service into `/var/service`, where runit can start supervising it automatically. `disable` removes that link; it isn't a separate stop command. `is-active` checks the runit service, not daemon readiness or game acceptance.
-
-## Deployment notes
-
-- The original setup used x86-64 glibc Void Linux, runit with `/usr/bin/sv`, and Python 3.9 or later. Other distributions and musl are untested.
-- The scripts assume the **genuine** executable is already installed as `/usr/local/bin/easyanticheat_eos`. Obtain it from the official [EAC Linux setup instructions](https://www.easy.ac/support/articles#linux-setup). This repo does not ship or patch the daemon.
-- The launcher points the daemon at `/usr/local/libexec/eac-runit/lib` for `libsystemd.so.0`. If the library is not otherwise available to the daemon, provide a trusted, ABI-compatible build and its dependencies. No library is included, and supplying one is outside the scope of these scripts.
-- On a fresh setup, review both scripts and the paths above before placing them there as root-owned executables. Keep their parent directories and the private library root-owned and not writable by unprivileged users. Do not overwrite an existing service, and do not run two supervisors for the same socket.
-- Keep the adapter off the global `PATH`. If a setup command requires `systemctl`, scope the private `bin` directory to that invocation only. For interactive administration, use the full path:
-
-  ```sh
-  sudo /usr/local/libexec/eac-runit/bin/systemctl enable easyanticheat_eos.socket
-  /usr/local/libexec/eac-runit/bin/systemctl status easyanticheat_eos.socket
-  grep -F '@easyanticheat_eos' /proc/net/unix
-  ```
-
-  The listener can be active even when the daemon is not running. To take down an enabled service, stop it first, then disable it. These commands affect the service only, not the daemon installation or boot configuration.
+The [`epic-games` template](srcpkgs/epic-games/README.md) packages the launcher AppImage, a separately built Proton-CachyOS runtime, and the Discord bridge patch in one XBPS. It does not install the runit adapter or switch your active Proton runtime. The repo contains the recipe and patch, not the binaries or a finished package.
 
 ## Local smoke checks
 
-These commands run from the repository root without root access and do not touch the live service:
+From the repository root, run these without `sudo`. They check syntax and the adapter CLI without touching the live service:
 
 ```sh
 sh -n systemctl
@@ -53,4 +63,4 @@ python3 -c 'import ast; from pathlib import Path; ast.parse(Path("run").read_tex
 ./systemctl --version
 ```
 
-These are syntax and CLI checks, not an end-to-end daemon or game test. Do not publish installation logs or launcher traces: they can contain account or session tokens.
+Do not publish full installation logs or launcher traces: they can contain account or session tokens.
